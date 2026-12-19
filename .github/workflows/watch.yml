@@ -23,10 +23,17 @@ jobs:
           [ "$code" = 2 ] && exit 1 || exit 0
         env: { GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
       - if: steps.watch.outputs.changed == '1'
+        # One issue, kept current: rewrite its body when the report changes, never add a comment.
         run: |
           existing=$(gh issue list --label protocol-watch --state open --json number --jq '.[0].number')
-          body="$(printf 'Detected %s\n\n%s\n\nChecklist: run the canary on a deployed Worker (POST /admin/run-check?which=canary, see packages/worker/README.md), run npm test and the conformance regeneration, then update ops/baseline.json and close this issue.' "$(date -u +%F)" "$(cat report.md)")"
-          if [ -n "$existing" ]; then gh issue comment "$existing" --body "$body"
-          else gh label create protocol-watch --color D93F0B 2>/dev/null || true
-               gh issue create --title "Things protocol watch: something changed" --label protocol-watch --body "$body"; fi
+          first=""
+          [ -n "$existing" ] && first=$(gh issue view "$existing" --json body --jq .body | head -n 1 | tr -d '\r')
+          case "$first" in Detected\ *) ;; *) first="Detected $(date -u +%F)" ;; esac
+          body="$(printf '%s\n\n%s\n\nChecklist: run the canary on a deployed Worker (POST /admin/run-check?which=canary, see packages/worker/README.md), run npm test and the conformance regeneration, then update ops/baseline.json and close this issue.' "$first" "$(cat report.md)")"
+          if [ -z "$existing" ]; then
+            gh label create protocol-watch --color D93F0B 2>/dev/null || true
+            gh issue create --title "Things protocol watch: something changed" --label protocol-watch --body "$body"
+          elif [ "$(gh issue view "$existing" --json body --jq .body | tr -d '\r')" != "$body" ]; then
+            gh issue edit "$existing" --body "$body"
+          fi
         env: { GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
