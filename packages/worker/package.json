@@ -6,7 +6,7 @@
   "type": "module",
   "license": "MIT",
   "devDependencies": {
-    "wrangler": "^4.173.1"
+    "wrangler": "^4.176.0"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p .",
