@@ -49,10 +49,17 @@ function schedule(when: When, ctx: BuildContext): { st: number; day: number | nu
 
 const nowSeconds = (ctx: BuildContext): number => (ctx.now ?? new Date()).getTime() / 1000;
 
-export interface CreateOptions { title: string; note?: string; when?: When }
+/** The tag ids to store, after checking each one exists: `History.write` only checks their shape. */
+function tagRefs(state: State | undefined, ids: readonly string[]): string[] {
+  for (const id of ids) if (!isValidId(id) || !state?.tags.has(id)) refuse("tag not found");
+  return [...new Set(ids)];
+}
+
+/** `tags` are tag ids, and need `ctx.state` to be checked against. */
+export interface CreateOptions { title: string; note?: string; when?: When; tags?: string[] }
 
 /** A new ordinary task (the verified 34-key Task7 shape). */
-export function buildCreate(o: CreateOptions, ctx: BuildContext = {}): WriteItem {
+export function buildCreate(o: CreateOptions, ctx: BuildContext & { state?: State } = {}): WriteItem {
   const { st, day } = schedule(o.when ?? "inbox", ctx);
   const item: WriteItem = {
     uuid: newId(),
@@ -60,7 +67,7 @@ export function buildCreate(o: CreateOptions, ctx: BuildContext = {}): WriteItem
     action: ItemAction.Created,
     payload: {
       tp: 0, sr: day, dds: null, rt: [], rmd: null, ss: 0, tr: false, dl: [], icp: false, st, ar: [], tt: o.title, do: 0,
-      lai: null, tir: day, tg: [], agr: [], ix: 0, cd: nowSeconds(ctx), lt: false, icc: 0, md: null, ti: 0, dd: null, ato: null,
+      lai: null, tir: day, tg: tagRefs(ctx.state, o.tags ?? []), agr: [], ix: 0, cd: nowSeconds(ctx), lt: false, icc: 0, md: null, ti: 0, dd: null, ato: null,
       nt: textNote(o.note ?? ""), icsd: null, pr: [], rp: null, acrd: null, sp: null, sb: 0, rr: null, xx: { sn: {}, _t: "oo" },
     },
   };
@@ -80,6 +87,8 @@ export interface EditOptions {
   restore?: boolean;
   when?: When;
   move?: MoveTarget;
+  /** Tag ids. Replaces the task's tags; an empty array removes them all. */
+  tags?: string[];
 }
 
 /** A sparse modification of an existing, ordinary, non-recurring task. */
@@ -97,6 +106,7 @@ export function buildEdit(state: State, id: string, o: EditOptions, ctx: BuildCo
   const p: Record<string, unknown> = { md: nowSeconds(ctx) };
   if (o.title !== undefined) p["tt"] = o.title;
   if (o.note !== undefined) p["nt"] = textNote(o.note);
+  if (o.tags !== undefined) p["tg"] = tagRefs(state, o.tags);
   if (o.complete) { p["ss"] = TaskStatus.Completed; p["sp"] = nowSeconds(ctx); }
   if (o.reopen) { p["ss"] = TaskStatus.Pending; p["sp"] = null; }
   if (o.trash) p["tr"] = true;

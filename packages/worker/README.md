@@ -10,8 +10,8 @@ Private package (not published). Runs on the Workers Free plan (SQLite-backed Du
 - `src/account.ts`: the `ThingsAccount` Durable Object. Persisted state, incremental sync, serialised verified writes,
   journal, kill switch, nightly drift check and weekly canary via one self-re-arming alarm.
 - `src/store.ts`: SQLite persistence (`entity`, `meta`, `journal`); after a sync only changed entities are written.
-- `src/tools.ts`: the tools (`status`, `get_task`, `list_open_tasks`, `list_view`, `create_task`, `edit_task`,
-  `add_checklist_item`), transport-agnostic, inputs validated at the boundary. `list_view` serves Inbox, Today, Upcoming,
+- `src/tools.ts`: the tools (`status`, `get_task`, `list_open_tasks`, `list_tags`, `list_view`, `create_task`,
+  `edit_task`, `add_checklist_item`), transport-agnostic, inputs validated at the boundary. `list_view` serves Inbox, Today, Upcoming,
   Anytime, Someday, Logbook and Trash (rules in `packages/sdk/src/views.ts`; Today and Upcoming need `THINGS_TIME_ZONE`).
 - `src/canary.ts`: the canary write sequence (create, edit, complete, trash, a stale write, an independent read-back).
 
