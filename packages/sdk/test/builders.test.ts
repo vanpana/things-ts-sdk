@@ -4,7 +4,7 @@ import { buildCreate, buildEdit, emptyState, fold, isValidId, newId, todayMidnig
 import type { State } from "../src/index.ts";
 
 const ord = { tp: 0, rr: null, rp: null, rt: [], ss: 0, tr: false, tt: "t" };
-const ID = { ordinary: newId(), tpl: newId(), inst: newId(), proj: newId(), sparse: newId(), missing: newId(), area: newId(), closed: newId(), rp: newId() };
+const ID = { ordinary: newId(), tpl: newId(), inst: newId(), proj: newId(), sparse: newId(), missing: newId(), area: newId(), closed: newId(), rp: newId(), tag: newId() };
 function makeState(): State {
   const s = emptyState();
   fold(s, [
@@ -16,6 +16,7 @@ function makeState(): State {
     { [ID.sparse]: { e: "Task7", t: 0, p: { tp: 0, tt: "x" } } },
     { [ID.rp]: { e: "Task7", t: 0, p: { ...ord, rp: { modern: true } } } },
     { [ID.area]: { e: "Area3", t: 0, p: { tt: "A", tg: [], ix: 0 } } },
+    { [ID.tag]: { e: "Tag4", t: 0, p: { tt: "T", ix: 0, sh: null, pn: [] } } },
   ]);
   return s;
 }
@@ -94,4 +95,13 @@ test("scheduling edits write st, sr and tir together", () => {
   const p = buildEdit(makeState(), ID.ordinary, { when: "today" }, { now: NOW, timeZone: "UTC" }).payload;
   assert.deepEqual([p["st"], p["sr"], p["tir"]], [1, Date.UTC(2026, 10, 5) / 1000, Date.UTC(2026, 10, 5) / 1000]);
   assert.throws(() => buildEdit(makeState(), ID.ordinary, { when: "today" }, { now: NOW }), refusal(/timeZone/));
+});
+
+test("tags must exist; an edit replaces them and an empty list clears them", () => {
+  const state = makeState();
+  assert.deepEqual(buildCreate({ title: "a", tags: [ID.tag, ID.tag] }, { state }).payload["tg"], [ID.tag]);
+  assert.deepEqual(buildEdit(state, ID.ordinary, { tags: [ID.tag] }).payload["tg"], [ID.tag]);
+  assert.deepEqual(buildEdit(state, ID.ordinary, { tags: [] }).payload["tg"], []);
+  assert.throws(() => buildEdit(state, ID.ordinary, { tags: [ID.missing] }), refusal(/tag not found/));
+  assert.throws(() => buildCreate({ title: "a", tags: [ID.tag] }), refusal(/tag not found/));
 });

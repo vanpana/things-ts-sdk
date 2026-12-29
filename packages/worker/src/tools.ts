@@ -36,6 +36,7 @@ const MAX_TITLE = 1000;
 const MAX_NOTE = 20_000;
 const MAX_NAME = 200;
 const MAX_LIMIT = 200;
+const MAX_TAGS = 20;
 
 type Args = Record<string, unknown>;
 const bad = (message: string): never => { throw new ToolError(400, message); };
@@ -63,6 +64,18 @@ function flag(args: Args, key: string): boolean | undefined {
   return v;
 }
 
+function tagId(state: State, name: string): string {
+  return allTags(state).find((x) => x.title === name)?.uuid ?? bad("unknown tag");
+}
+function tagNames(args: Args): string[] | undefined {
+  const v = args["tags"];
+  if (v === undefined) return undefined;
+  if (!Array.isArray(v) || v.length > MAX_TAGS || !v.every((x) => typeof x === "string" && x.length <= MAX_NAME)) {
+    return bad(`tags must be a list of at most ${MAX_TAGS} tag names`);
+  }
+  return v as string[];
+}
+
 const iso = (d: Date | null): string | null => (d ? d.toISOString() : null);
 
 function summary(state: State, t: Task): Record<string, unknown> {
@@ -77,6 +90,7 @@ function summary(state: State, t: Task): Record<string, unknown> {
 // ---- tools ----------------------------------------------------------------------------------------------------------
 
 const idSchema = { type: "string", description: "A Things identifier (22 characters, base58)." };
+const tagsSchema = (description: string) => ({ type: "array", items: { type: "string", maxLength: MAX_NAME }, maxItems: MAX_TAGS, description });
 
 export const TOOLS: readonly ToolDefinition[] = [
   {
@@ -130,18 +144,29 @@ export const TOOLS: readonly ToolDefinition[] = [
       const { state, stale } = await ctx.read();
       const areaId = area === undefined ? undefined : (areaByName(state, area)?.uuid ?? bad("unknown area"));
       const projectId = project === undefined ? undefined : (projectByName(state, project)?.uuid ?? bad("unknown project"));
-      const tagId = tag === undefined ? undefined : (allTags(state).find((x) => x.title === tag)?.uuid ?? bad("unknown tag"));
+      const wantedTag = tag === undefined ? undefined : tagId(state, tag);
       const open: Task[] = [];
       for (const e of state.tasks.keys()) {
         const t = getTask(state, e)!;
         if (t.type !== TaskType.Task || t.status !== TaskStatus.Pending || t.inTrash) continue;
         if (areaId && !t.areaIds.includes(areaId)) continue;
         if (projectId && !t.parentTaskIds.includes(projectId)) continue;
-        if (tagId && !t.tagIds.includes(tagId)) continue;
+        if (wantedTag && !t.tagIds.includes(wantedTag)) continue;
         open.push(t);
       }
       open.sort((a, b) => a.index - b.index || (a.uuid < b.uuid ? -1 : 1));
       return { stale, total: open.length, truncated: open.length > limit, tasks: open.slice(0, limit).map((t) => summary(state, t)) };
+    },
+  },
+  {
+    name: "list_tags",
+    description: "All tags by name, with each one's parent tag. create_task and edit_task take only names listed here.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    handler: async (args, ctx) => {
+      only(args, []);
+      const { state, stale } = await ctx.read();
+      const tags = allTags(state).map((t) => ({ title: t.title, parent: (t.parentTagIds[0] && getTag(state, t.parentTagIds[0])?.title) || null }));
+      return { stale, tags: tags.sort((a, b) => a.title.localeCompare(b.title)) };
     },
   },
   {
@@ -178,44 +203,50 @@ export const TOOLS: readonly ToolDefinition[] = [
       type: "object",
       properties: {
         title: { type: "string", minLength: 1, maxLength: MAX_TITLE }, note: { type: "string", maxLength: MAX_NOTE },
-        when: { type: "string", enum: ["inbox", "anytime", "today", "someday"] },
+        when: { type: "string", enum: ["inbox", "anytime", "today", "someday"] }, tags: tagsSchema("Names of existing tags."),
       },
       required: ["title"],
       additionalProperties: false,
     },
     handler: async (args, ctx) => {
-      only(args, ["title", "note", "when"]);
+      only(args, ["title", "note", "when", "tags"]);
       const title = text(args, "title", MAX_TITLE, true)!;
       const note = text(args, "note", MAX_NOTE, false);
       const when = args["when"] as When | undefined;
       if (when !== undefined && when !== "inbox" && when !== "anytime" && when !== "today" && when !== "someday") bad("when must be inbox, anytime, today or someday");
-      return ctx.write("create_task", () => [buildCreate({ title, ...(note !== undefined ? { note } : {}), ...(when ? { when } : {}) }, { timeZone: ctx.timeZone })]);
+      const tags = tagNames(args);
+      return ctx.write("create_task", (state) => [buildCreate(
+        { title, ...(note !== undefined ? { note } : {}), ...(when ? { when } : {}), ...(tags ? { tags: tags.map((x) => tagId(state, x)) } : {}) },
+        { timeZone: ctx.timeZone, state },
+      )]);
     },
   },
   {
     name: "edit_task",
-    description: "Change an ordinary task: title, note, complete / reopen, trash / restore. Projects, headings and recurring tasks are refused.",
+    description: "Change an ordinary task: title, note, tags, complete / reopen, trash / restore. Projects, headings and recurring tasks are refused.",
     inputSchema: {
       type: "object",
       properties: {
         id: idSchema, title: { type: "string", minLength: 1, maxLength: MAX_TITLE }, note: { type: "string", maxLength: MAX_NOTE },
+        tags: tagsSchema("Replaces the task's tags with these existing ones, so include those to keep. An empty list removes all."),
         complete: { type: "boolean" }, reopen: { type: "boolean" }, trash: { type: "boolean" }, restore: { type: "boolean" },
       },
       required: ["id"],
       additionalProperties: false,
     },
     handler: async (args, ctx) => {
-      only(args, ["id", "title", "note", "complete", "reopen", "trash", "restore"]);
+      only(args, ["id", "title", "note", "tags", "complete", "reopen", "trash", "restore"]);
       const taskId = id(args, "id");
       const title = text(args, "title", MAX_TITLE, false), note = text(args, "note", MAX_NOTE, false);
       if (title !== undefined && title.trim() === "") bad("title must not be empty");
       const complete = flag(args, "complete"), reopen = flag(args, "reopen"), trash = flag(args, "trash"), restore = flag(args, "restore");
+      const tags = tagNames(args);
       const edit = {
         ...(title !== undefined ? { title } : {}), ...(note !== undefined ? { note } : {}),
         ...(complete ? { complete } : {}), ...(reopen ? { reopen } : {}), ...(trash ? { trash } : {}), ...(restore ? { restore } : {}),
       };
-      if (Object.keys(edit).length === 0) bad("nothing to change");
-      return ctx.write("edit_task", (state) => [buildEdit(state, taskId, edit, { timeZone: ctx.timeZone })]);
+      if (Object.keys(edit).length === 0 && !tags) bad("nothing to change");
+      return ctx.write("edit_task", (state) => [buildEdit(state, taskId, { ...edit, ...(tags ? { tags: tags.map((x) => tagId(state, x)) } : {}) }, { timeZone: ctx.timeZone })]);
     },
   },
   {

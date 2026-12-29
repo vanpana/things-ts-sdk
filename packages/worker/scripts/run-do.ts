@@ -115,7 +115,7 @@ console.log(`synthetic log: ${log.length} commits, ${allTasks(fold(emptyState(),
   check("no token -> 401", (await http("GET", "/tools", undefined, null)).status === 401);
   check("wrong token -> 401", (await http("GET", "/tools", undefined, "wrong-token-0123456789")).status === 401);
   const names = ((await http("GET", "/tools")).body.result as { name: string }[]).map((t) => t.name).sort();
-  check("tool allow-list", JSON.stringify(names) === JSON.stringify(["add_checklist_item", "create_task", "edit_task", "get_task", "list_open_tasks", "list_view", "status"]), names.join(","));
+  check("tool allow-list", JSON.stringify(names) === JSON.stringify(["add_checklist_item", "create_task", "edit_task", "get_task", "list_open_tasks", "list_tags", "list_view", "status"]), names.join(","));
   check("unknown tool -> 404", (await tool("delete_everything")).status === 404);
   check("a misnamed body key is rejected, not ignored", (await http("POST", "/tool", { name: "list_open_tasks", input: { limit: 5 } })).status === 400);
   check("unknown argument -> 400", (await tool("list_open_tasks", { limit: 5, evil: 1 })).status === 400);
@@ -181,11 +181,19 @@ let createdId = "";
   const edited = await tool("edit_task", { id: createdId, title: "Edited", complete: true });
   check("edit_task", edited.status === 200);
   check("edited task reads back", (await tool("get_task", { id: createdId })).body.result.task.status === 3);
+  const listed = (await tool("list_tags")).body.result.tags as { title: string; parent: string | null }[];
+  check("list_tags: all, by name, with parents", listed.length === 18 && listed[1]?.parent === "tag-0" && listed[2]?.title === "tag-10", JSON.stringify(listed.slice(0, 3)));
+  const tagsOf = async (): Promise<string> => JSON.stringify((await tool("get_task", { id: createdId })).body.result.task.tags);
+  check("edit_task sets tags", (await tool("edit_task", { id: createdId, tags: ["tag-1", "tag-2"] })).status === 200 && (await tagsOf()) === '["tag-1","tag-2"]');
+  check("edit_task refuses an unknown tag", (await tool("edit_task", { id: createdId, tags: ["nope"] })).status === 400);
+  check("edit_task clears tags", (await tool("edit_task", { id: createdId, tags: [] })).status === 200 && (await tagsOf()) === "[]");
+  const tagged = await tool("create_task", { title: "tagged", tags: ["tag-3"] });
+  check("create_task with tags", tagged.status === 200 && JSON.stringify((await tool("get_task", { id: tagged.body.result.ids[0] })).body.result.task.tags) === '["tag-3"]');
   const item = await tool("add_checklist_item", { task_id: expectedOpen[2]!.uuid, title: "step one" });
   check("add_checklist_item", item.status === 200, JSON.stringify(item.body));
   check("edit_task refuses a project", (await tool("edit_task", { id: log.flatMap((c) => Object.entries(c)).find(([, i]) => i.e === "Task7" && i.t === 0 && (i.p as any).tp === 1)![0], title: "x" })).status === 422);
   const journal = (await http("GET", "/admin/journal?limit=20")).body.result as { tool: string; outcome: string; error: string | null }[];
-  check("journal has the writes", journal.filter((j) => j.outcome === "ok").length === 3 && journal.some((j) => j.tool === "edit_task" && j.outcome === "refused"));
+  check("journal has the writes", journal.filter((j) => j.outcome === "ok").length === 6 && journal.some((j) => j.tool === "edit_task" && j.outcome === "refused"));
   check("journal holds no content", !JSON.stringify(journal).includes("Edited") && !JSON.stringify(journal).includes("step one"));
 }
 

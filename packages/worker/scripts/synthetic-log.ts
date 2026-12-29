@@ -21,7 +21,7 @@ export function syntheticLog(seed = 7, totalCommits = 7500, taskCount = 2100): C
 
   const areas = Array.from({ length: 3 }, id), tags = Array.from({ length: 18 }, id);
   areas.forEach((a, i) => log.push({ [a]: { e: "Area3", t: 0, p: { tt: `Area ${i}`, ix: i, tg: [], xx: EXT } } }));
-  tags.forEach((g, i) => log.push({ [g]: { e: "Tag4", t: 0, p: { tt: `tag-${i}`, ix: -1237 + i, sh: null, pn: [], xx: EXT } } }));
+  tags.forEach((g, i) => log.push({ [g]: { e: "Tag4", t: 0, p: { tt: `tag-${i}`, ix: -1237 + i, sh: null, pn: i === 1 ? [tags[0]!] : [], xx: EXT } } }));
 
   const tasks: string[] = [], projects: string[] = [];
   for (let i = 0; i < taskCount; i++) {
